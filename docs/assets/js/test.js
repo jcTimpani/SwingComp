@@ -1,19 +1,28 @@
 ﻿window.onload = function () {
   const VF = Vex.Flow;
-  const settingsPanel = document.getElementById("settings-panel");
+
+  const workspace = document.getElementById("workspace");
   const toggleControlsBtn = document.getElementById("toggle-controls-btn");
-  const densitySlider = document.getElementById("density-slider");
 
   toggleControlsBtn.addEventListener("click", function () {
-    const isCollapsed = settingsPanel.classList.toggle("controls-collapsed");
-    toggleControlsBtn.textContent = isCollapsed
-      ? "Show Settings"
-      : "Hide Settings";
-    toggleControlsBtn.setAttribute("aria-expanded", (!isCollapsed).toString());
+    const isCollapsed = workspace.classList.toggle("sidebar-collapsed");
+
+    toggleControlsBtn.textContent = isCollapsed ? "›" : "‹";
+
+    toggleControlsBtn.setAttribute("aria-expanded", String(!isCollapsed));
+
+    toggleControlsBtn.setAttribute(
+      "aria-label",
+      isCollapsed ? "Expand settings" : "Collapse settings",
+    );
   });
+
+  const densitySlider = document.getElementById("density-slider");
 
   // Function to convert the combined array into sheet music
   function generateSheetMusic(numMeasures) {
+    document.getElementById("empty-state").hidden = true;
+
     const div = document.getElementById("output");
     div.classList.remove("is-hidden");
     div.innerHTML = "";
@@ -21,9 +30,19 @@
     const renderer = new VF.Renderer(div, VF.Renderer.Backends.SVG);
 
     // Determine the stave width and layout based on the number of measures.
-    const measuresPerLine = numMeasures >= 4 ? 4 : numMeasures === 1 ? 1 : 2;
-    const staveWidth =
-      measuresPerLine === 1 ? 1200 : measuresPerLine === 2 ? 560 : 300;
+
+    const availableWidth = Math.max(320, div.clientWidth);
+
+    const measuresPerLine = Math.min(
+      numMeasures,
+      availableWidth >= 1240 ? 4 : availableWidth >= 680 ? 2 : 1,
+    );
+
+    const staveWidth = Math.max(
+      300,
+      Math.floor((availableWidth - 20) / measuresPerLine),
+    );
+
     const heightPerLine = 150;
     const numLines = Math.ceil(numMeasures / measuresPerLine);
     const rendererWidth = staveWidth * measuresPerLine + 20;
@@ -146,7 +165,7 @@
             }
 
             // Never allow two hi-hats in a row
-            if (hiHatRepetitionCount >= 1) {
+            if (hiHatRepetitionCount >= 2) {
               choices = choices.filter((v) => v !== "h");
             }
 
