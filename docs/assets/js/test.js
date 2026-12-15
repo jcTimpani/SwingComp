@@ -19,15 +19,16 @@
 
   const densitySlider = document.getElementById("density-slider");
 
-  // Function to convert the combined array into sheet music
-  function generateSheetMusic(numMeasures) {
-    document.getElementById("empty-state").hidden = true;
+  const byId = (id) => document.getElementById(id);
+  const panel = document.querySelector(".music-panel");
+  const ranges = ["", "25–45%", "45–70%", "70–100%"];
+  let current, previous;
 
-    const div = document.getElementById("output");
-    div.classList.remove("is-hidden");
-    div.innerHTML = "";
-
-    const renderer = new VF.Renderer(div, VF.Renderer.Backends.SVG);
+  function render(score) {
+    const { numMeasures, patterns, includeRide } = score;
+    const div = byId("output");
+    div.replaceChildren();
+    byId("summary").textContent = score.summary;
 
     // Determine the stave width and layout based on the number of measures.
 
@@ -44,12 +45,185 @@
     );
 
     const heightPerLine = 150;
-    const numLines = Math.ceil(numMeasures / measuresPerLine);
     const rendererWidth = staveWidth * measuresPerLine + 20;
-    renderer.resize(rendererWidth, numLines * heightPerLine);
+    let context;
+    // Each system can move intact onto the next printed page.
+    for (let measure = 0; measure < numMeasures; measure++) {
+      if (measure % measuresPerLine === 0) {
+        const system = document.createElement("div");
+        div.append(system);
+        const renderer = new VF.Renderer(system, VF.Renderer.Backends.SVG);
+        renderer.resize(rendererWidth, heightPerLine);
+        context = renderer.getContext();
+      }
+      const xOffset = (measure % measuresPerLine) * staveWidth;
 
-    const context = renderer.getContext();
+      // Create a stave for each measure
+      const stave = new VF.Stave(10 + xOffset, 40, staveWidth);
+      if (measure === 0) {
+        stave.addClef("percussion");
+      }
 
+      stave.setContext(context).draw();
+
+      // Show measure numbers at the start of each system.
+      if (measure % measuresPerLine === 0) {
+        context.setFont("Space Grotesk", 12, "600");
+        context.fillText(
+          String(measure + 1),
+          stave.getX() + 4,
+          stave.getY() - 8,
+        );
+      }
+
+      const combinedArray = patterns[measure];
+
+      // Helper function to map elements of the array to musical note keys
+      function getNoteFromChar(char) {
+        switch (char) {
+          case "r": // Ride cymbal
+            return { key: "f/5/x2" };
+          case "h": // Hi-hat
+            return { key: "d/4/x2" };
+          case "s": // Snare
+            return { key: "c/5" };
+          case "b": // Bass drum
+            return { key: "f/4" };
+          case "x": // Rest
+            return { key: "c/5" };
+          default:
+            console.error("Invalid character encountered: " + char);
+            return null;
+        }
+      }
+
+      function getPlayableChars(combo) {
+        return combo.split("").filter((c) => c !== "x");
+      }
+
+      function createNoteFromCombo(combo, noteDuration, restDuration) {
+        const playableChars = getPlayableChars(combo);
+        if (playableChars.length === 0) {
+          return new VF.StaveNote({
+            keys: ["c/5"],
+            duration: restDuration,
+            clef: "percussion",
+          });
+        }
+
+        const keys = playableChars.map((c) => getNoteFromChar(c).key);
+        return new VF.StaveNote({
+          keys: keys,
+          duration: noteDuration,
+          clef: "percussion",
+        });
+      }
+
+      // Create notes beat-by-beat so first-partial-only triplets become quarter notes.
+      const notes = [];
+      const triplets = [];
+      const beams = [];
+      for (let i = 0; i < combinedArray.length; i += 3) {
+        const beatCombos = combinedArray.slice(i, i + 3);
+        const firstHasNote = getPlayableChars(beatCombos[0]).length > 0;
+        const secondHasNote = getPlayableChars(beatCombos[1]).length > 0;
+        const thirdHasNote = getPlayableChars(beatCombos[2]).length > 0;
+        const pattern =
+          (firstHasNote ? 4 : 0) +
+          (secondHasNote ? 2 : 0) +
+          (thirdHasNote ? 1 : 0);
+
+        switch (pattern) {
+          // 100 = Quarter note
+          case 4:
+            notes.push(createNoteFromCombo(beatCombos[0], "q", "qr"));
+            continue;
+
+          // 101 = Two beamed eighth notes
+          case 5: {
+            const eighthNotes = [
+              createNoteFromCombo(beatCombos[0], "8", "8r"),
+              createNoteFromCombo(beatCombos[2], "8", "8r"),
+            ];
+
+            notes.push(...eighthNotes);
+            beams.push(new VF.Beam(eighthNotes));
+            continue;
+          }
+
+          // 000 = Quarter rest (only when ride is disabled)
+          case 0:
+            if (!includeRide) {
+              notes.push(
+                new VF.StaveNote({
+                  keys: ["c/5"],
+                  duration: "qr",
+                  clef: "percussion",
+                }),
+              );
+              continue;
+            }
+            break;
+
+          // 001 = Eighth rest + eighth note
+          case 1:
+            notes.push(
+              new VF.StaveNote({
+                keys: ["c/5"],
+                duration: "8r",
+                clef: "percussion",
+              }),
+              createNoteFromCombo(beatCombos[2], "8", "8r"),
+            );
+            continue;
+        }
+
+        const tripletNotes = [
+          createNoteFromCombo(beatCombos[0], "8", "8r"),
+          createNoteFromCombo(beatCombos[1], "8", "8r"),
+          createNoteFromCombo(beatCombos[2], "8", "8r"),
+        ];
+
+        notes.push(...tripletNotes);
+        triplets.push(new VF.Tuplet(tripletNotes));
+
+        // Only beam the first two notes if the last one is a rest
+        const noRestInLast = !tripletNotes[2].isRest();
+        const noRestInFirstTwo =
+          !tripletNotes[0].isRest() && !tripletNotes[1].isRest();
+
+        if (noRestInLast) {
+          beams.push(new VF.Beam(tripletNotes)); // Beam all three
+        } else if (noRestInFirstTwo) {
+          beams.push(new VF.Beam(tripletNotes.slice(0, 2))); // Only beam first two
+        }
+      }
+
+      // Create a voice in 4/4 time and add the notes
+      const voice = new VF.Voice({ num_beats: 4, beat_value: 4 });
+      voice.addTickables(notes);
+
+      // Format notes to the true drawable width between the stave's start/end note bounds.
+      const noteAreaWidth = stave.getNoteEndX() - stave.getNoteStartX() - 8;
+      new VF.Formatter().joinVoices([voice]).format([voice], noteAreaWidth);
+
+      // Render the voice and notes
+      voice.draw(context, stave);
+
+      // Render the triplets (grouping)
+      triplets.forEach(function (tuplet) {
+        tuplet.setContext(context).draw();
+      });
+
+      // Render the beams
+      beams.forEach(function (beam) {
+        beam.setContext(context).draw();
+      });
+    }
+  }
+
+  function generate() {
+    const numMeasures = Number(byId("num-measures").value);
     const useSnare = document.getElementById("snare-checkbox").checked;
     const useBass = document.getElementById("bass-checkbox").checked;
     const useHiHat = document.getElementById("hihat-checkbox").checked;
@@ -218,187 +392,95 @@
       return combinedArray;
     }
 
-    for (let measure = 0; measure < numMeasures; measure++) {
-      const lineIndex = Math.floor(measure / measuresPerLine); // Track which line (row) the stave is on
-      const xOffset = (measure % measuresPerLine) * staveWidth;
-
-      // Create a stave for each measure
-      const stave = new VF.Stave(
-        10 + xOffset,
-        40 + lineIndex * heightPerLine,
-        staveWidth,
-      );
-      if (measure === 0) {
-        stave.addClef("percussion");
-      }
-
-      stave.setContext(context).draw();
-
-      // Show measure numbers every 4 bars (1, 5, 9, ...).
-      if (measure % 4 === 0) {
-        context.setFont("Space Grotesk", 12, "600");
-        context.fillText(
-          String(measure + 1),
-          stave.getX() + 4,
-          stave.getY() - 8,
-        );
-      }
-
-      // Generate a unique ostinato for each measure
-      const combinedArray = generateOstinato();
-
-      // Helper function to map elements of the array to musical note keys
-      function getNoteFromChar(char) {
-        switch (char) {
-          case "r": // Ride cymbal
-            return { key: "f/5/x2" };
-          case "h": // Hi-hat
-            return { key: "d/4/x2" };
-          case "s": // Snare
-            return { key: "c/5" };
-          case "b": // Bass drum
-            return { key: "f/4" };
-          case "x": // Rest
-            return { key: "c/5" };
-          default:
-            console.error("Invalid character encountered: " + char);
-            return null;
-        }
-      }
-
-      function getPlayableChars(combo) {
-        return combo.split("").filter((c) => c !== "x");
-      }
-
-      function createNoteFromCombo(combo, noteDuration, restDuration) {
-        const playableChars = getPlayableChars(combo);
-        if (playableChars.length === 0) {
-          return new VF.StaveNote({
-            keys: ["c/5"],
-            duration: restDuration,
-            clef: "percussion",
-          });
-        }
-
-        const keys = playableChars.map((c) => getNoteFromChar(c).key);
-        return new VF.StaveNote({
-          keys: keys,
-          duration: noteDuration,
-          clef: "percussion",
-        });
-      }
-
-      // Create notes beat-by-beat so first-partial-only triplets become quarter notes.
-      const notes = [];
-      const triplets = [];
-      const beams = [];
-      for (let i = 0; i < combinedArray.length; i += 3) {
-        const beatCombos = combinedArray.slice(i, i + 3);
-        const firstHasNote = getPlayableChars(beatCombos[0]).length > 0;
-        const secondHasNote = getPlayableChars(beatCombos[1]).length > 0;
-        const thirdHasNote = getPlayableChars(beatCombos[2]).length > 0;
-        const pattern =
-          (firstHasNote ? 4 : 0) +
-          (secondHasNote ? 2 : 0) +
-          (thirdHasNote ? 1 : 0);
-
-        switch (pattern) {
-          // 100 = Quarter note
-          case 4:
-            notes.push(createNoteFromCombo(beatCombos[0], "q", "qr"));
-            continue;
-
-          // 101 = Two beamed eighth notes
-          case 5: {
-            const eighthNotes = [
-              createNoteFromCombo(beatCombos[0], "8", "8r"),
-              createNoteFromCombo(beatCombos[2], "8", "8r"),
-            ];
-
-            notes.push(...eighthNotes);
-            beams.push(new VF.Beam(eighthNotes));
-            continue;
-          }
-
-          // 000 = Quarter rest (only when ride is disabled)
-          case 0:
-            if (!includeRide) {
-              notes.push(
-                new VF.StaveNote({
-                  keys: ["c/5"],
-                  duration: "qr",
-                  clef: "percussion",
-                }),
-              );
-              continue;
-            }
-            break;
-
-          // 001 = Eighth rest + eighth note
-          case 1:
-            notes.push(
-              new VF.StaveNote({
-                keys: ["c/5"],
-                duration: "8r",
-                clef: "percussion",
-              }),
-              createNoteFromCombo(beatCombos[2], "8", "8r"),
-            );
-            continue;
-        }
-
-        const tripletNotes = [
-          createNoteFromCombo(beatCombos[0], "8", "8r"),
-          createNoteFromCombo(beatCombos[1], "8", "8r"),
-          createNoteFromCombo(beatCombos[2], "8", "8r"),
-        ];
-
-        notes.push(...tripletNotes);
-        triplets.push(new VF.Tuplet(tripletNotes));
-
-        // Only beam the first two notes if the last one is a rest
-        const noRestInLast = !tripletNotes[2].isRest();
-        const noRestInFirstTwo =
-          !tripletNotes[0].isRest() && !tripletNotes[1].isRest();
-
-        if (noRestInLast) {
-          beams.push(new VF.Beam(tripletNotes)); // Beam all three
-        } else if (noRestInFirstTwo) {
-          beams.push(new VF.Beam(tripletNotes.slice(0, 2))); // Only beam first two
-        }
-      }
-
-      // Create a voice in 4/4 time and add the notes
-      const voice = new VF.Voice({ num_beats: 4, beat_value: 4 });
-      voice.addTickables(notes);
-
-      // Format notes to the true drawable width between the stave's start/end note bounds.
-      const noteAreaWidth = stave.getNoteEndX() - stave.getNoteStartX() - 8;
-      new VF.Formatter().joinVoices([voice]).format([voice], noteAreaWidth);
-
-      // Render the voice and notes
-      voice.draw(context, stave);
-
-      // Render the triplets (grouping)
-      triplets.forEach(function (tuplet) {
-        tuplet.setContext(context).draw();
-      });
-
-      // Render the beams
-      beams.forEach(function (beam) {
-        beam.setContext(context).draw();
-      });
-    }
+    previous = current;
+    current = {
+      numMeasures,
+      includeRide,
+      patterns: Array.from({ length: numMeasures }, generateOstinato),
+      summary: [
+        numMeasures + (numMeasures === 1 ? " measure" : " measures"),
+        "Level " + byId("difficulty").value,
+        ranges[selectedDensity] + " density",
+      ].join(" · "),
+    };
+    byId("previous").disabled = !previous;
+    render(current);
+    byId("generate-btn").textContent = "Regenerate";
   }
 
-  // Button click event to generate music
-  document
-    .getElementById("generate-btn")
-    .addEventListener("click", function () {
-      const numMeasures =
-        parseInt(document.getElementById("num-measures").value, 10) || 1; // Get number of measures from input
-
-      // Generate the sheet music with the specified number of measures
-      generateSheetMusic(numMeasures);
-    });
+  const controls = [...document.querySelectorAll("form input, form select")];
+  const valueOf = (el) => (el.type === "checkbox" ? el.checked : el.value);
+  try {
+    const saved = JSON.parse(
+      localStorage.getItem("swingcomp.settings.v1") || "{}",
+    );
+    for (const el of controls) {
+      if (typeof saved[el.id] === "boolean" && el.type === "checkbox")
+        el.checked = saved[el.id];
+      else if (
+        el.matches("select") &&
+        [...el.options].some((o) => o.value === saved[el.id])
+      )
+        el.value = saved[el.id];
+      else if (el === densitySlider && ["1", "2", "3"].includes(saved[el.id]))
+        el.value = saved[el.id];
+    }
+  } catch {
+    /* Storage may be disabled. */
+  }
+  function updateDensity() {
+    byId("range").value = ranges[densitySlider.value];
+    densitySlider.setAttribute("aria-valuetext", byId("range").value);
+  }
+  updateDensity();
+  byId("ostinato-form").oninput = () => {
+    updateDensity();
+    try {
+      localStorage.setItem(
+        "swingcomp.settings.v1",
+        JSON.stringify(
+          Object.fromEntries(controls.map((el) => [el.id, valueOf(el)])),
+        ),
+      );
+    } catch {
+      /* Keep practice available without storage. */
+    }
+  };
+  byId("generate-btn").onclick = byId("again").onclick = generate;
+  byId("previous").onclick = () => {
+    [current, previous] = [previous, current];
+    render(current);
+    byId("generate-btn").textContent = "Regenerate";
+  };
+  byId("full").hidden = !document.fullscreenEnabled;
+  byId("full").onclick = async () => {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await panel.requestFullscreen();
+  };
+  document.onfullscreenchange = () => {
+    byId("full").textContent = document.fullscreenElement
+      ? "Exit fullscreen"
+      : "Fullscreen";
+  };
+  document.addEventListener("keydown", (event) => {
+    if (
+      event.code !== "Space" ||
+      event.target.closest("input,select,button") ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey
+    )
+      return;
+    event.preventDefault();
+    if (!event.repeat) generate();
+  });
+  let timer, width;
+  new ResizeObserver(([entry]) => {
+    if (width === entry.contentRect.width) return;
+    width = entry.contentRect.width;
+    clearTimeout(timer);
+    timer = setTimeout(() => render(current), 100);
+  }).observe(byId("output"));
+  byId("print").onclick = () => window.print();
+  generate();
 };

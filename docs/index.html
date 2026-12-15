@@ -50,7 +50,7 @@
                     <!-- Existing generator settings -->
                     <form id="ostinato-form">
 
-                        <label for="num-measures">Number of Measures:</label>
+                        <label for="num-measures">Measures</label>
                         <select id="num-measures">
                             <option value="1">1</option>
                             <option value="2">2</option>
@@ -64,22 +64,22 @@
                             <option value="64">64</option>
                         </select>
 
-                        <label for="difficulty">Select Difficulty:</label>
+                        <label for="difficulty">Difficulty</label>
                         <select id="difficulty">
                             <option value="1">Level 1 - Downbeats only</option>
-                            <option value="2" selected>Level 2 - Downbeats and 3rd triplet partial</option>
+                            <option value="2" selected>Level 2 - Downbeats + 3rd Partial</option>
                             <option value="3">Level 3 - All triplets</option>
                         </select>
 
                         <div class="density-control">
-                            <label for="density-slider">Density</label>
+                            <label for="density-slider">Density <output id="range"></output></label>
 
                             <div class="density-slider-wrap">
                                 <input type="range" id="density-slider" min="1" max="3" step="1" value="2" />
                             </div>
                         </div>
 
-                        <label class="checkbox-group-label">Choose Voices:</label>
+                        <label class="checkbox-group-label">Voices</label>
 
                         <div class="checkbox-group">
                             <label class="checkbox-option">
@@ -104,7 +104,7 @@
                         </label>
 
                         <button type="button" id="generate-btn">
-                            Generate Music
+                            Generate exercise
                         </button>
 
                     </form>
@@ -115,22 +115,19 @@
 
                     <div class="music-panel-header">
                         <h2 id="exercise-heading">Exercise</h2>
-                        <span>Jazz Independence Practice</span>
+                        <span id="summary" aria-live="polite"></span>
+                        <div class="actions">
+                            <button id="previous" disabled>Previous</button>
+                            <button id="again" title="New exercise (Space)">Regenerate</button>
+                            <button id="full">Fullscreen</button>
+                            <button id="print">Print / PDF</button>
+                        </div>
                     </div>
 
                     <div class="sheet-surface">
 
-                        <!-- Shown before generating music -->
-                        <div id="empty-state" class="empty-state">
-                            <h3>Ready to practice?</h3>
-                            <p>
-                                Choose your settings and generate
-                                an exercise to get started.
-                            </p>
-                        </div>
-
                         <!-- VexFlow renders notation here -->
-                        <div id="output" class="is-hidden"></div>
+                        <div id="output"></div>
 
                     </div>
 
