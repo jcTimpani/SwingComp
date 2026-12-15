@@ -2,11 +2,9 @@
     position: sticky;
     top: 0;
     z-index: 1000;
-    background: linear-gradient(104deg, rgba(16, 28, 41, 0.94), rgba(29, 56, 78, 0.92) 58%, rgba(39, 84, 99, 0.9)) !important;
-    border-bottom: 1px solid rgba(140, 177, 209, 0.34);
-    box-shadow: 0 10px 28px rgba(5, 11, 18, 0.42);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    background: #192936 !important;
+    border-bottom: 1px solid #334452;
+    box-shadow: none;
     padding: 0.4rem 0;
 }
 
@@ -15,17 +13,13 @@
     min-height: 3.2rem;
 }
 
-.navbar-brand {
-    font-family: "Syne", "Trebuchet MS", sans-serif;
-    font-size: 1.28rem;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    color: #f2f7fb !important;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.25rem 0;
-    text-shadow: 0 1px 8px rgba(31, 199, 178, 0.35);
+.navbar-brand::before {
+    content: "";
+    width: 0.72rem;
+    height: 0.72rem;
+    border-radius: 50%;
+    background: #ff7a3d;
+    box-shadow: none;
 }
 
 .navbar-brand::before {
